@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>本管理アプリ（改良版）</title>
+
+<style>
+body {
+  font-family: sans-serif;
+  background: #eef2f7;
+  padding: 20px;
+}
+
+h1 { text-align: center; }
+
+input, button, select {
+  padding: 8px;
+  margin: 5px;
+}
+
+.container {
+  max-width: 900px;
+  margin: auto;
+}
+
+.book {
+  display: flex;
+  gap: 10px;
+  background: white;
+  padding: 10px;
+  margin: 10px 0;
+  border-radius: 10px;
+  align-items: center;
+}
+
+.book img {
+  width: 60px;
+}
+
+.info {
+  flex: 1;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+button {
+  cursor: pointer;
+}
+
+.read {
+  color: green;
+  font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>📚 本管理アプリ</h1>
+
+<!-- ISBN検索 -->
+<h2>ISBN検索</h2>
+<input id="isbnInput" placeholder="ISBNを入力">
+<button onclick="searchBook()">検索</button>
+
+<div id="searchResult"></div>
+
+<hr>
+
+<!-- 並び替え -->
+<select id="sortSelect" onchange="render()">
+  <option value="title">タイトル順</option>
+  <option value="author">著者順</option>
+</select>
+
+<h2>📌 ブックマーク一覧</h2>
+<div id="bookmarkList"></div>
+
+<hr>
+
+<h2>📚 シリーズ一覧</h2>
+<div id="seriesList"></div>
+
+</div>
+
+<script>
+let books = JSON.parse(localStorage.getItem("books") || "[]");
+
+// ISBN検索
+async function searchBook() {
+  const isbn = document.getElementById("isbnInput").value;
+  const res = await fetch(`https://api.openbd.jp/v1/get?isbn=${isbn}`);
+  const data = await res.json();
+
+  if (!data[0]) {
+    alert("本が見つかりません");
+    return;
+  }
+
+  const summary = data[0].summary;
+
+  const book = {
+    isbn: summary.isbn,
+    title: summary.title,
+    author: summary.author,
+    publisher: summary.publisher,
+    cover: summary.cover,
+    series: extractSeries(summary.title),
+    read: false
+  };
+
+  document.getElementById("searchResult").innerHTML = `
+    <div class="book">
+      <img src="${book.cover}" onerror="this.style.display='none'">
+      <div class="info">
+        <strong>${book.title}</strong><br>
+        ${book.author}<br>
+        ${book.publisher}
+      </div>
+      <button onclick='addBook(${JSON.stringify(book)})'>追加</button>
+    </div>
+  `;
+}
+
+// 追加
+function addBook(book) {
+  if (!books.find(b => b.isbn === book.isbn)) {
+    books.push(book);
+    save();
+  }
+}
+
+// 削除
+function removeBook(isbn) {
+  books = books.filter(b => b.isbn !== isbn);
+  save();
+}
+
+// 読了切替
+function toggleRead(isbn) {
+  const book = books.find(b => b.isbn === isbn);
+  book.read = !book.read;
+  save();
+}
+
+// 保存
+function save() {
+  localStorage.setItem("books", JSON.stringify(books));
+  render();
+}
+
+// シリーズ抽出（精度改善）
+function extractSeries(title) {
+  // 例：「〇〇 1巻」「〇〇（1）」などに対応
+  let match = title.match(/^(.*?)(\s?\d+巻|\s?\(\d+\)|\s?\d+)/);
+  return match ? match[1].trim() : title;
+}
+
+// 並び替え
+function sortBooks(list) {
+  const type = document.getElementById("sortSelect").value;
+  return list.sort((a, b) => a[type].localeCompare(b[type]));
+}
+
+// 描画
+function render() {
+
+  const sorted = sortBooks([...books]);
+
+  // ブックマーク一覧
+  document.getElementById("bookmarkList").innerHTML =
+    sorted.map(b => `
+      <div class="book">
+        <img src="${b.cover}" onerror="this.style.display='none'">
+        <div class="info">
+          <strong>${b.title}</strong><br>
+          ${b.author}<br>
+          <span class="${b.read ? 'read' : ''}">
+            ${b.read ? '✔ 読了' : ''}
+          </span>
+        </div>
+        <div class="controls">
+          <button onclick="toggleRead('${b.isbn}')">読了</button>
+          <button onclick="removeBook('${b.isbn}')">削除</button>
+        </div>
+      </div>
+    `).join("");
+
+  // シリーズ一覧（改善版）
+  let seriesMap = {};
+
+  books.forEach(b => {
+    if (!seriesMap[b.series]) seriesMap[b.series] = [];
+    seriesMap[b.series].push(b);
+  });
+
+  document.getElementById("seriesList").innerHTML =
+    Object.keys(seriesMap).map(series => `
+      <div class="book">
+        <div class="info">
+          <strong>${series}</strong><br>
+          ${seriesMap[series]
+            .map(b => `${b.title}`)
+            .join("<br>")}
+        </div>
+      </div>
+    `).join("");
+}
+
+// 初期描画
+render();
+</script>
+
+</body>
+</html>
